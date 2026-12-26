@@ -4,7 +4,7 @@
 // levels/XP, giveaway, music (play/queue/skip/stop/volume — free, no lock)
 const { Client, GatewayIntentBits, EmbedBuilder, REST, Routes, SlashCommandBuilder,
   PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
-const { joinVoiceChannel, createAudioPlayer, createAudioResource, AudioPlayerStatus } = require('@discordjs/voice');
+const { joinVoiceChannel, createAudioPlayer, createAudioResource, AudioPlayerStatus, StreamType } = require('@discordjs/voice');
 const play = require('play-dl');
 const fs = require('fs');
 const express = require('express');
@@ -87,7 +87,21 @@ async function next(guildId) {
   s.current = s.queue.shift() || null;
   if (!s.current) return;
   try {
-    const stream = await play.stream(s.current.url, { quality: 2 });
+    let stream;
+    try { stream = await play.stream(s.current.url, { quality: 2 }); }
+    catch (ytErr) { // YouTube datacenter IP block kore -> SoundCloud fallback
+      console.error('yt blocked, soundcloud fallback', ytErr.message);
+      const cid = await play.getFreeClientID();
+      const q = encodeURIComponent(s.current.title.replace(/\|.*$/,'').slice(0,80));
+      const r = await fetch(`https://api-v2.soundcloud.com/search/tracks?q=${q}&client_id=${cid}&limit=5`).then(x=>x.json());
+      const t = (r.collection||[]).find(x=>x.duration>60000) || r.collection?.[0];
+      if (!t) throw ytErr;
+      const tr = t.media.transcodings.find(x=>x.format.protocol==='hls'&&x.format.mime_type.includes('mpeg')) || t.media.transcodings[0];
+      const u = await fetch(tr.url+'?client_id='+cid).then(x=>x.json());
+      if (!u.url) throw ytErr;
+      s.current = { title: t.title, url: t.permalink_url };
+      stream = { stream: u.url, type: StreamType.Arbitrary };
+    }
     s.resource = createAudioResource(stream.stream, { inputType: stream.type, inlineVolume: true });
     s.resource.volume.setVolume(s.volume / 100);
     s.player.play(s.resource);
