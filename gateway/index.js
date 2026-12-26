@@ -114,27 +114,27 @@ const commands = [
   new SlashCommandBuilder().setName('queue').setDescription('Queue dekho'),
   new SlashCommandBuilder().setName('skip').setDescription('Skip'),
   new SlashCommandBuilder().setName('stop').setDescription('Music bondho'),
-  new SlashCommandBuilder().setName('volume').setDescription('Volume 0-100 (free)').addIntegerOption(o => o.setName('percent').setRequired(true).setMinValue(0).setMaxValue(100)),
+  new SlashCommandBuilder().setName('volume').setDescription('Volume 0-100 (free)').addIntegerOption(o => o.setName('percent').setDescription('Volume percent 0-100').setRequired(true).setMinValue(0).setMaxValue(100)),
   new SlashCommandBuilder().setName('rank').setDescription('Tomar level/XP'),
   new SlashCommandBuilder().setName('ticket').setDescription('Support ticket kholo'),
   new SlashCommandBuilder().setName('creator-apply').setDescription('Creator verification apply'),
   new SlashCommandBuilder().setName('announce').setDescription('Official announcement post').setDefaultMemberPermissions(staff)
-    .addStringOption(o => o.setName('text').setRequired(true)),
+    .addStringOption(o => o.setName('text').setDescription('Announcement text').setRequired(true)),
   new SlashCommandBuilder().setName('rules').setDescription('Server rules dekho'),
   new SlashCommandBuilder().setName('kick').setDescription('Member kick').setDefaultMemberPermissions(PermissionFlagsBits.KickMembers)
-    .addUserOption(o => o.setName('user').setRequired(true)).addStringOption(o => o.setName('reason')),
+    .addUserOption(o => o.setName('user').setDescription('User').setRequired(true)).addStringOption(o => o.setName('reason').setDescription('Reason')),
   new SlashCommandBuilder().setName('ban').setDescription('Member ban').setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
-    .addUserOption(o => o.setName('user').setRequired(true)).addStringOption(o => o.setName('reason')),
+    .addUserOption(o => o.setName('user').setDescription('User').setRequired(true)).addStringOption(o => o.setName('reason').setDescription('Reason')),
   new SlashCommandBuilder().setName('timeout').setDescription('Timeout (minutes)').setDefaultMemberPermissions(staff)
-    .addUserOption(o => o.setName('user').setRequired(true)).addIntegerOption(o => o.setName('minutes').setRequired(true)),
+    .addUserOption(o => o.setName('user').setDescription('User').setRequired(true)).addIntegerOption(o => o.setName('minutes').setDescription('Minutes').setRequired(true)),
   new SlashCommandBuilder().setName('purge').setDescription('Message delete').setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
-    .addIntegerOption(o => o.setName('count').setRequired(true).setMinValue(1).setMaxValue(100)),
+    .addIntegerOption(o => o.setName('count').setDescription('Message count').setRequired(true).setMinValue(1).setMaxValue(100)),
   new SlashCommandBuilder().setName('vote').setDescription('Bangladesh server vote guide'),
   new SlashCommandBuilder().setName('music').setDescription('Music guide'),
   new SlashCommandBuilder().setName('gang-apply').setDescription('Gang application'),
   new SlashCommandBuilder().setName('staff-apply').setDescription('Staff application'),
   new SlashCommandBuilder().setName('giveaway').setDescription('Giveaway start').setDefaultMemberPermissions(staff)
-    .addStringOption(o => o.setName('prize').setRequired(true)).addIntegerOption(o => o.setName('minutes').setRequired(true)),
+    .addStringOption(o => o.setName('prize').setDescription('Prize').setRequired(true)).addIntegerOption(o => o.setName('minutes').setDescription('Minutes').setRequired(true)),
 ].map(c => c.toJSON());
 
 
