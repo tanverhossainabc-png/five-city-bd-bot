@@ -77,7 +77,7 @@ function session(guild) {
     const player = createAudioPlayer();
     const s = { player, queue: [], volume: cfg.defaultVolume, current: null, resource: null, conn: null, text: null };
     player.on(AudioPlayerStatus.Idle, () => next(guild.id));
-    player.on('error', () => next(guild.id));
+    player.on('error', e => { console.error('player error', e); next(guild.id); });
     sessions.set(guild.id, s);
   }
   return sessions.get(guild.id);
@@ -92,7 +92,7 @@ async function next(guildId) {
     s.resource.volume.setVolume(s.volume / 100);
     s.player.play(s.resource);
     s.text?.send({ embeds: [embed('🎶 Ekhon bajtese', `[${s.current.title}](${s.current.url}) | Volume ${s.volume}%`)] }).catch(() => {});
-  } catch { next(guildId); }
+  } catch (e) { console.error('stream error', s.current?.url, e); s.text?.send('⚠️ Bajano gelo na: '+(e.message||e)).catch(()=>{}); next(guildId); }
 }
 async function resolve(query) {
   if (play.yt_validate(query) === 'playlist') {
