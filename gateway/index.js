@@ -8,6 +8,8 @@ const { LavalinkManager } = require('lavalink-client');
 const fs = require('fs');
 const express = require('express');
 
+process.on('uncaughtException', e => console.error('uncaught', e.message));
+process.on('unhandledRejection', e => console.error('unhandled', e?.message||e));
 const TOKEN = process.env.DISCORD_TOKEN;
 if (!TOKEN) { console.error('DISCORD_TOKEN nai'); process.exit(1); }
 const cfg = JSON.parse(fs.readFileSync(process.env.CONFIG || 'config.json', 'utf8'));
