@@ -6,6 +6,7 @@ const { Client, GatewayIntentBits, EmbedBuilder, REST, Routes, SlashCommandBuild
   PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const { joinVoiceChannel, createAudioPlayer, createAudioResource, AudioPlayerStatus, StreamType } = require('@discordjs/voice');
 const play = require('play-dl');
+const forge = require('node-forge');
 const fs = require('fs');
 const express = require('express');
 
@@ -89,18 +90,30 @@ async function next(guildId) {
   try {
     let stream;
     try { stream = await play.stream(s.current.url, { quality: 2 }); }
-    catch (ytErr) { // YouTube datacenter IP block kore -> SoundCloud fallback
-      console.error('yt blocked, soundcloud fallback', ytErr.message);
-      const cid = await play.getFreeClientID();
-      const q = encodeURIComponent(s.current.title.replace(/\|.*$/,'').slice(0,80));
-      const r = await fetch(`https://api-v2.soundcloud.com/search/tracks?q=${q}&client_id=${cid}&limit=5`).then(x=>x.json());
-      const t = (r.collection||[]).find(x=>x.duration>60000) || r.collection?.[0];
-      if (!t) throw ytErr;
-      const tr = t.media.transcodings.find(x=>x.format.protocol==='hls'&&x.format.mime_type.includes('mpeg')) || t.media.transcodings[0];
-      const u = await fetch(tr.url+'?client_id='+cid).then(x=>x.json());
-      if (!u.url) throw ytErr;
-      s.current = { title: t.title, url: t.permalink_url };
-      stream = { stream: u.url, type: StreamType.Arbitrary };
+    catch (ytErr) { // YouTube datacenter IP block -> JioSaavn, then SoundCloud
+      console.error('yt blocked, fallback', ytErr.message);
+      const title = s.current.title.replace(/\|.*$/,'').replace(/\(.*?\)/g,'').trim().slice(0,80);
+      try {
+        const r = await fetch('https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&p=1&n=5&q='+encodeURIComponent(title),{headers:{'User-Agent':'Mozilla/5.0'}}).then(x=>x.json());
+        const song = (r.results||[]).find(x=>x.more_info?.encrypted_media_url);
+        if (!song) throw new Error('saavn empty');
+        const d = forge.cipher.createDecipher('DES-ECB','38346591');
+        d.start({iv:''}); d.update(forge.util.createBuffer(forge.util.decode64(song.more_info.encrypted_media_url))); d.finish();
+        const url = d.output.toString().replace('_96.mp4','_320.mp4');
+        s.current = { title: song.title.replace(/&quot;/g,'"'), url: song.perma_url };
+        stream = { stream: url, type: StreamType.Arbitrary };
+      } catch (saavnErr) {
+        console.error('saavn fallback fail', saavnErr.message);
+        const cid = await play.getFreeClientID();
+        const r = await fetch(`https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(title)}&client_id=${cid}&limit=5`).then(x=>x.json());
+        const t = (r.collection||[]).find(x=>x.duration>60000) || r.collection?.[0];
+        if (!t) throw ytErr;
+        const tr = t.media.transcodings.find(x=>x.format.protocol==='hls'&&x.format.mime_type.includes('mpeg')) || t.media.transcodings[0];
+        const u = await fetch(tr.url+'?client_id='+cid).then(x=>x.json());
+        if (!u.url) throw ytErr;
+        s.current = { title: t.title, url: t.permalink_url };
+        stream = { stream: u.url, type: StreamType.Arbitrary };
+      }
     }
     s.resource = createAudioResource(stream.stream, { inputType: stream.type, inlineVolume: true });
     s.resource.volume.setVolume(s.volume / 100);
