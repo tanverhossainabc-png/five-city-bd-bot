@@ -4,9 +4,7 @@
 // levels/XP, giveaway, music (play/queue/skip/stop/volume — free, no lock)
 const { Client, GatewayIntentBits, EmbedBuilder, REST, Routes, SlashCommandBuilder,
   PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
-const { joinVoiceChannel, createAudioPlayer, createAudioResource, AudioPlayerStatus, StreamType } = require('@discordjs/voice');
-const play = require('play-dl');
-const forge = require('node-forge');
+const { LavalinkManager } = require('lavalink-client');
 const fs = require('fs');
 const express = require('express');
 
@@ -71,68 +69,29 @@ client.on('messageCreate', async (msg) => {
   save();
 });
 
-// ---------- music ----------
-const sessions = new Map();
-function session(guild) {
-  if (!sessions.has(guild.id)) {
-    const player = createAudioPlayer();
-    const s = { player, queue: [], volume: cfg.defaultVolume, current: null, resource: null, conn: null, text: null };
-    player.on(AudioPlayerStatus.Idle, () => next(guild.id));
-    player.on('error', e => { console.error('player error', e); next(guild.id); });
-    sessions.set(guild.id, s);
-  }
-  return sessions.get(guild.id);
-}
-async function next(guildId) {
-  const s = sessions.get(guildId); if (!s) return;
-  s.current = s.queue.shift() || null;
-  if (!s.current) return;
-  try {
-    let stream;
-    try { stream = await play.stream(s.current.url, { quality: 2 }); }
-    catch (ytErr) { // YouTube datacenter IP block -> JioSaavn, then SoundCloud
-      console.error('yt blocked, fallback', ytErr.message);
-      const title = s.current.title.replace(/\|.*$/,'').replace(/\(.*?\)/g,'').trim().slice(0,80);
-      try {
-        const r = await fetch('https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&p=1&n=5&q='+encodeURIComponent(title),{headers:{'User-Agent':'Mozilla/5.0'}}).then(x=>x.json());
-        const song = (r.results||[]).find(x=>x.more_info?.encrypted_media_url);
-        if (!song) throw new Error('saavn empty');
-        const d = forge.cipher.createDecipher('DES-ECB','38346591');
-        d.start({iv:''}); d.update(forge.util.createBuffer(forge.util.decode64(song.more_info.encrypted_media_url))); d.finish();
-        const url = d.output.toString().replace('_96.mp4','_320.mp4');
-        s.current = { title: song.title.replace(/&quot;/g,'"'), url: song.perma_url };
-        stream = { stream: url, type: StreamType.Arbitrary };
-      } catch (saavnErr) {
-        console.error('saavn fallback fail', saavnErr.message);
-        const cid = await play.getFreeClientID();
-        const r = await fetch(`https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(title)}&client_id=${cid}&limit=5`).then(x=>x.json());
-        const t = (r.collection||[]).find(x=>x.duration>60000) || r.collection?.[0];
-        if (!t) throw ytErr;
-        const tr = t.media.transcodings.find(x=>x.format.protocol==='hls'&&x.format.mime_type.includes('mpeg')) || t.media.transcodings[0];
-        const u = await fetch(tr.url+'?client_id='+cid).then(x=>x.json());
-        if (!u.url) throw ytErr;
-        s.current = { title: t.title, url: t.permalink_url };
-        stream = { stream: u.url, type: StreamType.Arbitrary };
-      }
-    }
-    s.resource = createAudioResource(stream.stream, { inputType: stream.type, inlineVolume: true });
-    s.resource.volume.setVolume(s.volume / 100);
-    s.player.play(s.resource);
-    s.text?.send({ embeds: [embed('🎶 Ekhon bajtese', `[${s.current.title}](${s.current.url}) | Volume ${s.volume}%`)] }).catch(() => {});
-  } catch (e) { console.error('stream error', s.current?.url, e); s.text?.send('⚠️ Bajano gelo na: '+(e.message||e)).catch(()=>{}); next(guildId); }
-}
-async function resolve(query) {
-  if (play.yt_validate(query) === 'playlist') {
-    const pl = await play.playlist_info(query, { incomplete: true });
-    return (await pl.all_videos()).map(v => ({ title: v.title, url: v.url }));
-  }
-  if (play.yt_validate(query) === 'video') {
-    const i = await play.video_basic_info(query);
-    return [{ title: i.video_details.title, url: i.video_details.url }];
-  }
-  const r = await play.search(query, { limit: 1, source: { youtube: 'video' } });
-  return r.length ? [{ title: r[0].title, url: r[0].url }] : [];
-}
+// ---------- music (Lavalink public nodes, YouTube source) ----------
+const lavalink = new LavalinkManager({
+  nodes: [
+    { id:'millohost', host:'lava-v4.millohost.my.id', port:443, authorization:'https://discord.gg/mjS5J2K3ep', secure:true },
+    { id:'trinium', host:'lavalink-v4.triniumhost.com', port:443, authorization:'free', secure:true },
+    { id:'vinster', host:'freelavalinkvinster.in', port:443, authorization:'youshallnotpass', secure:true },
+  ],
+  sendToShard: (guildId, payload) => client.guilds.cache.get(guildId)?.shard?.send(payload),
+  autoSkip: true,
+  client: { id: '1586231849905160335', username: 'FIVE CITY BANGLADESH' },
+});
+lavalink.nodeManager.on('connect', n => console.log('lavalink node connected', n.id));
+lavalink.nodeManager.on('error', (n,e) => console.error('lavalink node error', n.id, e.message));
+lavalink.on('trackStart', (player, track) => {
+  const ch = client.channels.cache.get(player.textChannelId);
+  ch?.send({ embeds:[embed('🎶 Ekhon bajtese', `[${track.info.title}](${track.info.uri}) | Volume ${player.volume}%`)] }).catch(()=>{});
+});
+lavalink.on('trackError', (player, track, payload) => {
+  console.error('track error', track?.info?.title, payload?.exception?.message);
+  const ch = client.channels.cache.get(player.textChannelId);
+  ch?.send('⚠️ Bajano gelo na: '+(payload?.exception?.message||'error')).catch(()=>{});
+});
+client.on('raw', d => lavalink.sendRawData(d));
 
 // ---------- slash commands ----------
 const staff = PermissionFlagsBits.ModerateMembers;
@@ -235,29 +194,28 @@ client.on('interactionCreate', async (i) => {
     return i.reply({ content: `✅ Entry hoise (${g.entries.length} jon)`, ephemeral: true });
   }
   if (!i.isChatInputCommand() || !i.guild) return;
-  const s = session(i.guild); s.text = i.channel;
   try {
     switch (i.commandName) {
       case 'play': {
         const vc = i.member.voice.channel;
         if (!vc) return i.reply({ content: 'Age voice channel-e join koro.', ephemeral: true });
         await i.deferReply();
-        const tracks = await resolve(i.options.getString('query')).catch(() => []);
-        if (!tracks.length) return i.editReply('Gaan pelam na.');
-        if (!s.conn || s.conn.joinConfig.channelId !== vc.id) {
-          s.conn = joinVoiceChannel({ channelId: vc.id, guildId: i.guild.id, adapterCreator: i.guild.voiceAdapterCreator });
-          s.conn.subscribe(s.player);
-        }
-        const idle = !s.current;
-        s.queue.push(...tracks);
-        await i.editReply({ embeds: [embed('✅ Queue-te jog holo', tracks.length > 1 ? `${tracks.length}ta gaan` : tracks[0].title)] });
-        if (idle) next(i.guild.id);
+        const query = i.options.getString('query');
+        const isUrl = /^https?:\/\//.test(query);
+        const res = await lavalink.search(isUrl ? { query } : { query, source: 'ytsearch' }, i.user).catch(e=>{console.error('search',e);return null;});
+        if (!res?.tracks?.length) return i.editReply('Gaan pelam na.');
+        const player = lavalink.createPlayer({ guildId: i.guild.id, voiceChannelId: vc.id, textChannelId: i.channel.id, volume: cfg.defaultVolume, selfDeaf: true });
+        await player.connect();
+        const tracks = res.loadType === 'playlist' ? res.tracks : [res.tracks[0]];
+        await player.queue.add(tracks);
+        await i.editReply({ embeds: [embed('✅ Queue-te jog holo', tracks.length > 1 ? `${tracks.length}ta gaan` : tracks[0].info.title)] });
+        if (!player.playing && !player.paused) await player.play();
         break;
       }
-      case 'queue': return i.reply({ embeds: [embed('🎵 Queue', `Ekhon: ${s.current?.title || '-'}\n` + s.queue.slice(0, 10).map((t, n) => `${n + 1}. ${t.title}`).join('\n'))] });
-      case 'skip': s.player.stop(); return i.reply('⏭️ Skip');
-      case 'stop': s.queue = []; s.current = null; s.player.stop(true); s.conn?.destroy(); s.conn = null; return i.reply('⏹️ Bondho');
-      case 'volume': s.volume = i.options.getInteger('percent'); s.resource?.volume.setVolume(s.volume / 100); return i.reply(`🔊 Volume **${s.volume}%**`);
+      case 'queue': { const p = lavalink.getPlayer(i.guild.id); return i.reply({ embeds: [embed('🎵 Queue', `Ekhon: ${p?.queue.current?.info.title || '-'}\n` + (p?.queue.tracks||[]).slice(0,10).map((t,n)=>`${n+1}. ${t.info.title}`).join('\n'))] }); }
+      case 'skip': { const p = lavalink.getPlayer(i.guild.id); if (p) await p.skip(); return i.reply('⏭️ Skip'); }
+      case 'stop': { const p = lavalink.getPlayer(i.guild.id); if (p) await p.destroy(); return i.reply('⏹️ Bondho'); }
+      case 'volume': { const v = i.options.getInteger('percent'); const p = lavalink.getPlayer(i.guild.id); if (p) await p.setVolume(v); return i.reply(`🔊 Volume **${v}%**`); }
       case 'rank': { const xp = db.xp[`${i.guild.id}:${i.user.id}`] || 0; return i.reply({ embeds: [embed('⭐ Rank', `${i.user} — Level **${Math.floor(Math.sqrt(xp / 100))}**, XP ${xp}`)] }); }
       case 'ticket': return showModal(i,'ticket');
       case 'creator-apply': return showModal(i,'creator');
@@ -289,6 +247,7 @@ client.on('interactionCreate', async (i) => {
 });
 
 client.once('ready', async () => {
+  await lavalink.init(client.user);
   console.log(`Online: ${client.user.tag}`);
   client.user.setActivity('FIVE CITY BANGLADESH 🇧🇩 | /play');
   const rest = new REST().setToken(TOKEN);
