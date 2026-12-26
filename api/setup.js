@@ -9,6 +9,8 @@ module.exports = async (req, res) => {
     { name: 'music', description: 'Music (GanMama) guide' },
     { name: 'ticket', description: 'Support ticket kholo' },
     { name: 'creator-apply', description: 'Creator verification apply' },
+    { name: 'gang-apply', description: 'Gang apply koro' },
+    { name: 'staff-apply', description: 'Staff application' },
     { name: 'giveaway', description: 'Giveaway start', options: [{ name: 'prize', description: 'Prize', type: 3, required: true }] },
   ];
   const r = await fetch(`https://discord.com/api/v10/applications/${APP_ID}/guilds/1396433721522917476/commands`, {
