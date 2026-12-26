@@ -73,7 +73,6 @@ client.on('messageCreate', async (msg) => {
 const lavalink = new LavalinkManager({
   nodes: [
     { id:'millohost', host:'lava-v4.millohost.my.id', port:443, authorization:'https://discord.gg/mjS5J2K3ep', secure:true },
-    { id:'trinium', host:'lavalink-v4.triniumhost.com', port:443, authorization:'free', secure:true },
     { id:'vinster', host:'freelavalinkvinster.in', port:443, authorization:'youshallnotpass', secure:true },
   ],
   sendToShard: (guildId, payload) => client.guilds.cache.get(guildId)?.shard?.send(payload),
@@ -202,9 +201,9 @@ client.on('interactionCreate', async (i) => {
         await i.deferReply();
         const query = i.options.getString('query');
         const isUrl = /^https?:\/\//.test(query);
-        const res = await lavalink.search(isUrl ? { query } : { query, source: 'ytsearch' }, i.user).catch(e=>{console.error('search',e);return null;});
-        if (!res?.tracks?.length) return i.editReply('Gaan pelam na.');
         const player = lavalink.createPlayer({ guildId: i.guild.id, voiceChannelId: vc.id, textChannelId: i.channel.id, volume: cfg.defaultVolume, selfDeaf: true });
+        const res = await player.search(isUrl ? { query } : { query, source: 'ytsearch' }, i.user).catch(e=>{console.error('search',e);return null;});
+        if (!res?.tracks?.length) return i.editReply('Gaan pelam na.');
         await player.connect();
         const tracks = res.loadType === 'playlist' ? res.tracks : [res.tracks[0]];
         await player.queue.add(tracks);
