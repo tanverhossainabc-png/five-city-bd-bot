@@ -283,10 +283,10 @@ client.on('interactionCreate', async (i) => {
         if (!player.playing && !player.paused) await player.play();
         break;
       }
-      case 'join': { stayInVc=true; const vc=i.member.voice.channel; if(!vc) return i.reply({content:'Age VC te join koro.',ephemeral:true});
+      case 'join': { const vc=i.member.voice.channel; if(!vc) return i.reply({content:'Age VC te join koro.',ephemeral:true});
         const p=lavalink.createPlayer({guildId:i.guild.id,voiceChannelId:vc.id,textChannelId:i.channel.id,volume:cfg.defaultVolume,selfDeaf:false});
         await p.connect(); return i.reply('🔊 VC te achi — gaan na bajle idle present thakbo, keu join/leave korle naam bole janabo.'); }
-      case 'leave': { stayInVc=false; const p=lavalink.getPlayer(i.guild.id); if(p) await p.destroy(); return i.reply('👋 VC theke leave nilam'); }
+      case 'leave': { const p=lavalink.getPlayer(i.guild.id); if(p) await p.destroy(); return i.reply('👋 VC theke leave nilam'); }
       case 'queue': { const p = lavalink.getPlayer(i.guild.id); return i.reply({ embeds: [embed('🎵 Queue', `Ekhon: ${p?.queue.current?.info.title || '-'}\n` + (p?.queue.tracks||[]).slice(0,10).map((t,n)=>`${n+1}. ${t.info.title}`).join('\n'))] }); }
       case 'skip': { const p = lavalink.getPlayer(i.guild.id); if (p) await p.skip(); return i.reply('⏭️ Skip'); }
       case 'stop': { const p = lavalink.getPlayer(i.guild.id); if (p) { p.queue.tracks=[]; await p.stopPlaying(); } return i.reply('⏹️ Gaan bondho — bot VC tei ache, /leave dile jabe'); }
@@ -322,23 +322,6 @@ client.on('interactionCreate', async (i) => {
 });
 
 
-// all-time VC presence: general-vc te nijei join, disconnect hole abar join
-let stayInVc=true;
-async function autoJoinVc(){
-  if(!stayInVc) return;
-  try{
-    const guild=client.guilds.cache.get(cfg.guildId); if(!guild) return;
-    const vc=guild.channels.cache.find(c=>c.type===2&&c.name.includes('general-vc'))||guild.channels.cache.find(c=>c.type===2);
-    if(!vc) return;
-    const p=lavalink.getPlayer(guild.id);
-    if(p&&p.connected&&p.voiceChannelId===vc.id) return;
-    const player=lavalink.createPlayer({guildId:guild.id,voiceChannelId:vc.id,textChannelId:findChannel(guild,cfg.musicChannel||'music')?.id,volume:cfg.defaultVolume,selfDeaf:false});
-    await player.connect();
-    console.log('auto-joined VC',vc.name);
-  }catch(e){console.error('autoJoin',e.message);}
-}
-setInterval(autoJoinVc,60000);
-
 client.once('ready', async () => {
   await lavalink.init(client.user);
   console.log(`Online: ${client.user.tag}`);
@@ -346,6 +329,5 @@ client.once('ready', async () => {
   const rest = new REST().setToken(TOKEN);
   const guild = client.guilds.cache.get(cfg.guildId);
   if (guild) await rest.put(Routes.applicationGuildCommands(client.user.id, guild.id), { body: commands });
-  setTimeout(autoJoinVc,5000);
 });
 client.login(TOKEN);
