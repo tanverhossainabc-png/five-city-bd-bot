@@ -37,6 +37,7 @@ const findChannel = (guild, part) => guild.channels.cache.find(c => c.name.inclu
 async function log(guild, title, desc) {
   const ch = findChannel(guild, cfg.logChannel);
   if (ch) ch.send({ embeds: [embed(title, desc)] }).catch(() => {});
+  if (/^(Ban|Kick|AutoMod)/.test(title) && typeof adminInVc==='function' && adminInVc(guild)) speak(guild,'গুরুত্বপূর্ণ সার্ভার আপডেট: '+title+' '+String(desc).slice(0,120));
 }
 
 // ---------- welcome + autorole + verification ----------
@@ -94,10 +95,79 @@ lavalink.on('trackError', (player, track, payload) => {
 });
 client.on('raw', d => lavalink.sendRawData(d));
 
+
+// ---------- VC announce (real pronunciation, alphabet spell na) ----------
+function toBangla(name){
+  let n=name.replace(/[^a-zA-Z\u0980-\u09FF ]/g,' ').trim();
+  if(/[\u0980-\u09FF]/.test(n)) return n;
+  const known={tanver:'তানভীর',tanvir:'তানভীর',ghost:'ঘোস্ট',call:'কল',emran:'ইমরান',khan:'খান',nico:'নিকো',raj:'রাজ',sakib:'সাকিব',shakib:'সাকিব',arther:'আর্থার',arthur:'আর্থার',melvin:'মেলভিন',alex:'অ্যালেক্স',enma:'এনমা',kala:'কালা',jahangir:'জাহাঙ্গীর'};
+  const cons={kh:'খ',gh:'ঘ',ch:'চ',jh:'ঝ',th:'থ',dh:'ধ',ph:'ফ',bh:'ভ',sh:'শ',ng:'ং',b:'ব',c:'ক',d:'দ',f:'ফ',g:'গ',h:'হ',j:'জ',k:'ক',l:'ল',m:'ম',n:'ন',p:'প',q:'ক',r:'র',s:'স',t:'ট',v:'ভ',w:'ও',x:'ক্স',y:'য়',z:'জ'};
+  const vow={a:'া',e:'ে',i:'ি',o:'ো',u:'ু'};
+  return n.toLowerCase().split(/\s+/).map(w=>{
+    if(known[w]) return known[w];
+    let out='',i=0,first=true;
+    while(i<w.length){
+      const two=w.slice(i,i+2);
+      if(cons[two]){out+=cons[two];i+=2;first=false;continue;}
+      const c=w[i];
+      if(vow[c]){out+=first?({a:'আ',e:'এ',i:'ই',o:'ও',u:'উ'}[c]):vow[c];i++;first=false;continue;}
+      if(cons[c]){out+=cons[c];i++;first=false;continue;}
+      i++;
+    }
+    return out||w;
+  }).join(' ');
+}
+const announceQueue=[];
+let announcing=false;
+async function speak(guild, text){
+  const p=lavalink.getPlayer(guild.id);
+  if(!p||!p.connected) return;
+  if(p.playing&&!p.queue.current?.info?.title?.startsWith('announce:')){announceQueue.push(text);return;}
+  if(announcing){announceQueue.push(text);return;}
+  announcing=true;
+  try{
+    const url='https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=bn&q='+encodeURIComponent(text.slice(0,180));
+    const res=await p.search({query:url},client.user).catch(()=>null);
+    if(res?.tracks?.length){res.tracks[0].info.title='announce:'+text;await p.queue.add(res.tracks[0]);if(!p.playing)await p.play();}
+  }catch(e){console.error('speak',e.message);}
+  announcing=false;
+}
+lavalink.on('queueEnd',async(player)=>{
+  const guild=client.guilds.cache.get(player.guildId);
+  if(guild&&announceQueue.length) speak(guild,announceQueue.shift());
+});
+client.on('voiceStateUpdate',(oldS,newS)=>{
+  const member=newS.member||oldS.member;
+  if(!member||member.user.bot) return;
+  const p=lavalink.getPlayer(member.guild.id);
+  if(!p||!p.connected) return;
+  const botVc=p.voiceChannelId;
+  const name=toBangla(member.displayName);
+  if(newS.channelId===botVc&&oldS.channelId!==botVc) speak(member.guild,`${name} ভয়েস চ্যানেলে যোগ দিয়েছে`);
+  else if(oldS.channelId===botVc&&newS.channelId!==botVc) speak(member.guild,`${name} ভয়েস চ্যানেল ছেড়ে গেছে`);
+});
+// admin VC te thakle important server-log pore shunabe (join/leave type na)
+const IMPORTANT=/(ban|kick|timeout|mute|role (created|deleted|updated)|channel (created|deleted)|server (updated|name)|automod|raid|spam)/i;
+function adminInVc(guild){
+  const p=lavalink.getPlayer(guild.id); if(!p?.voiceChannelId) return false;
+  const vc=guild.channels.cache.get(p.voiceChannelId);
+  return vc?.members?.some(m=>!m.user.bot&&m.roles.cache.some(r=>/admin/i.test(r.name)));
+}
+client.on('messageCreate',async(msg)=>{
+  if(!msg.guild||msg.author.id===client.user.id) return;
+  if(!msg.channel.name.includes(cfg.logChannel)) return;
+  const text=[msg.content,...msg.embeds.map(e=>`${e.title||''} ${e.description||''}`)].join(' ');
+  if(!IMPORTANT.test(text)) return;
+  if(/member (joined|left)|voice/i.test(text)) return;
+  if(adminInVc(msg.guild)) speak(msg.guild,'গুরুত্বপূর্ণ সার্ভার আপডেট: '+text.replace(/https?:\S+/g,'').slice(0,150));
+});
+
 // ---------- slash commands ----------
 const staff = PermissionFlagsBits.ModerateMembers;
 const commands = [
   new SlashCommandBuilder().setName('play').setDescription('Gaan bajao').addStringOption(o => o.setName('query').setDescription('Song name / YouTube link / playlist').setRequired(true)),
+  new SlashCommandBuilder().setName('join').setDescription('Bot VC te join korbe, idle present thakbe'),
+  new SlashCommandBuilder().setName('leave').setDescription('Bot VC theke leave nibe'),
   new SlashCommandBuilder().setName('queue').setDescription('Queue dekho'),
   new SlashCommandBuilder().setName('skip').setDescription('Skip'),
   new SlashCommandBuilder().setName('stop').setDescription('Music bondho'),
@@ -213,9 +283,13 @@ client.on('interactionCreate', async (i) => {
         if (!player.playing && !player.paused) await player.play();
         break;
       }
+      case 'join': { const vc=i.member.voice.channel; if(!vc) return i.reply({content:'Age VC te join koro.',ephemeral:true});
+        const p=lavalink.createPlayer({guildId:i.guild.id,voiceChannelId:vc.id,textChannelId:i.channel.id,volume:cfg.defaultVolume,selfDeaf:false});
+        await p.connect(); return i.reply('🔊 VC te achi — gaan na bajle idle present thakbo, keu join/leave korle naam bole janabo.'); }
+      case 'leave': { const p=lavalink.getPlayer(i.guild.id); if(p) await p.destroy(); return i.reply('👋 VC theke leave nilam'); }
       case 'queue': { const p = lavalink.getPlayer(i.guild.id); return i.reply({ embeds: [embed('🎵 Queue', `Ekhon: ${p?.queue.current?.info.title || '-'}\n` + (p?.queue.tracks||[]).slice(0,10).map((t,n)=>`${n+1}. ${t.info.title}`).join('\n'))] }); }
       case 'skip': { const p = lavalink.getPlayer(i.guild.id); if (p) await p.skip(); return i.reply('⏭️ Skip'); }
-      case 'stop': { const p = lavalink.getPlayer(i.guild.id); if (p) await p.destroy(); return i.reply('⏹️ Bondho'); }
+      case 'stop': { const p = lavalink.getPlayer(i.guild.id); if (p) { p.queue.tracks=[]; await p.stopPlaying(); } return i.reply('⏹️ Gaan bondho — bot VC tei ache, /leave dile jabe'); }
       case 'volume': { const v = i.options.getInteger('percent'); const p = lavalink.getPlayer(i.guild.id); if (p) await p.setVolume(v); return i.reply(`🔊 Volume **${v}%**`); }
       case 'rank': { const xp = db.xp[`${i.guild.id}:${i.user.id}`] || 0; return i.reply({ embeds: [embed('⭐ Rank', `${i.user} — Level **${Math.floor(Math.sqrt(xp / 100))}**, XP ${xp}`)] }); }
       case 'ticket': return showModal(i,'ticket');
